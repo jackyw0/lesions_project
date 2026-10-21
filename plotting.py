@@ -2,11 +2,11 @@
 import matplotlib.pyplot as plt
 import numpy as np
 
-from desc_stats import types, locations
+from desc_stats import types, scans
 
 from main import contrasts, true_types
 
-def table_plot(table_values, colparam = locations, rowparam = types, title="Lesion type by brain"):
+def table_plot(table_values, colparam = scans, rowparam = types, title="Lesion type by brain"):
   plt.rcParams["figure.dpi"] = 200
   rows, cols = table_values.shape
 
