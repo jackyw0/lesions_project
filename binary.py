@@ -1,13 +1,11 @@
 import numpy as np
-import pandas as pd
+from main import file_3t, file_7t, contrasts
 
-file_3t = pd.read_csv("csv_files/eval20261019_3 (main analysis)-Table 1.csv")
-file_7t = pd.read_csv("csv_files/UHR_Final-Table 1.csv")
-
+#Define cortical types as the types that involve the cortex (all besides subpial)
 cortical_types = {"juxtacortical", "leukocortical", "intracortical", "subpial"}
 
-contrasts = ["MPRAGE", "FLR", "T2"]
-
+#Function: Input the type of lesion
+#Output: 'subcortical' if type is classified as 'subcortical', 'cortical' for other types, and None otherwise 
 def to_binary(label):
   t = str(label).strip()
   if t == "subcortical":
@@ -17,6 +15,9 @@ def to_binary(label):
   else:
     return None
 
+#Function: Inputs: contrasts, and the binary types
+#Output: 2x3 confusion matrix comparing 7T lesion type (truth) to the 3T
+# classification for one contrast, with lesion types collapsed to subcortical vs cortical
 def cortical_binary(contrast = contrasts, types = ("subcortical", "cortical")):
   types = list(types)
   cm = np.zeros((len(types), len(types) + 1))
@@ -42,9 +43,3 @@ def cortical_binary(contrast = contrasts, types = ("subcortical", "cortical")):
     cm[row, col] += 1
 
   return cm
-
-
-for c in contrasts:
-    print(c)
-    print(pd.DataFrame(cortical_binary(c), index=["subcortical", "cortical"],
-      columns=["subcortical", "cortical", "missed"]).astype(int), "\n")

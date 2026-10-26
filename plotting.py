@@ -2,54 +2,50 @@
 import matplotlib.pyplot as plt
 import numpy as np
 
-from desc_stats import types, scans
+from UHR import types, scans
+from main import contrasts, types
 
-from main import contrasts, true_types
-
-def table_plot(table_values, colparam = scans, rowparam = types, title="Lesion type by brain"):
+#Function: draws a values table as a figure.
+#   values: 2D array of values
+#   colparam: column labels; 
+#   rowparam: row labels
+#   totals: if True, adds a "Total" row and column (sums) 
+#     if False, shows values rounded to 2 decimals (for sensitivities, fractions)
+def table_plot(values, colparam = types, rowparam = contrasts, title = "", totals = False):
   plt.rcParams["figure.dpi"] = 200
-  rows, cols = table_values.shape
 
-  colparam = np.append(colparam, "Total")
-  rowparam = np.append(rowparam, "Total")
+  values = np.atleast_2d(np.asarray(values, dtype=float))
+  rows, cols = values.shape
 
-  table = np.zeros((rows + 1, cols + 1), dtype=int)
-  table[0:rows, 0:cols] = table_values
-  table[rows, 0:cols] = table_values.sum(axis=0)
-  table[0:rows, cols] = table_values.sum(axis=1)
-  table[rows,cols] = table_values.sum()
+  colparam = list(colparam)
+  rowparam = list(rowparam)
 
-  height = 0.4 * (rows + 2) + 0.6  
-  fig, axes = plt.subplots(figsize=(7, height))
+  if totals:
+    table = np.zeros((rows + 1, cols + 1))
+    table[0:rows, 0:cols] = values
+    table[rows, 0:cols] = values.sum(axis=0)
+    table[0:rows, cols] = values.sum(axis=1)
+    table[rows, cols] = values.sum()
+    colparam = colparam + ["Total"]
+    rowparam = rowparam + ["Total"]
+    cells = [[f"{int(v)}" for v in row] for row in table]
+  else:
+    table = values
+    cells = [["–" if np.isnan(v) else f"{v:.2f}" for v in row] for row in table]
+
+  n_rows = len(cells)
+  height = 0.4 * (n_rows + 1) + 0.6
+  width = 2.5 + 1.4 * len(colparam)
+  fig, axes = plt.subplots(figsize=(width, height))
   axes.axis("off")
 
-  t = axes.table(cellText = table,
-                 rowLabels = rowparam,
-                 colLabels = colparam,
-                 loc="center",
-                 cellLoc = "center")
 
-  t.scale(1, 1.6)
-  
-  axes.set_title(title)
-  plt.tight_layout()
-  plt.show()
+  axes.table(cellText = cells,
+             rowLabels = rowparam,
+             colLabels = colparam,
+             cellLoc = "center",
+             bbox = [0, 0, 1, 1])
 
-
-def analysis_plot(values, colparam = true_types, rowparam = contrasts, title = "Sensitivity"):
-  fig, axes = plt.subplots(figsize=(10, 2.5))
-  axes.axis("off")
-
-  values = np.round(values, 2)
-  t = axes.table(cellText = values,
-                  rowLabels = rowparam,
-                  colLabels = colparam,
-                  loc="center",
-                  cellLoc = "center")
-
-  t.scale(1, 1.6)
-
-  axes.set_title(title)
-
+  fig.suptitle(title)
   plt.tight_layout()
   plt.show()
