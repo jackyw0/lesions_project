@@ -12,7 +12,7 @@ from main import contrasts, types
 #   totals: if True, adds a "Total" row and column (sums) 
 #     if False, shows values rounded to 2 decimals (for sensitivities, fractions)
 def table_plot(values, colparam = types, rowparam = contrasts, title = "", totals = False):
-  plt.rcParams["figure.dpi"] = 200
+  plt.rcParams["figure.dpi"] = 120
 
   values = np.atleast_2d(np.asarray(values, dtype=float))
   rows, cols = values.shape
