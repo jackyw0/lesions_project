@@ -2,8 +2,8 @@
 import matplotlib.pyplot as plt
 import numpy as np
 
-from UHR import types, scans
-from main import contrasts, types
+from UHR import true_types, scans
+from main import contrasts, true_types
 
 #Function: draws a values table as a figure.
 #   values: 2D array of values
@@ -11,7 +11,7 @@ from main import contrasts, types
 #   rowparam: row labels
 #   totals: if True, adds a "Total" row and column (sums) 
 #     if False, shows values rounded to 2 decimals (for sensitivities, fractions)
-def table_plot(values, colparam = types, rowparam = contrasts, title = "", totals = False):
+def table_plot(values, colparam = true_types, rowparam = contrasts, title = "", totals = False, decimals = 2):
   plt.rcParams["figure.dpi"] = 120
 
   values = np.atleast_2d(np.asarray(values, dtype=float))
@@ -31,7 +31,9 @@ def table_plot(values, colparam = types, rowparam = contrasts, title = "", total
     cells = [[f"{int(v)}" for v in row] for row in table]
   else:
     table = values
-    cells = [["–" if np.isnan(v) else f"{v:.2f}" for v in row] for row in table]
+    cells = [["–" if np.isnan(v) else f"{v:.3f}" for v in row] for row in table]
+
+  cells = [["–" if np.isnan(v) else f"{v:.{decimals}f}" for v in row] for row in table]
 
   n_rows = len(cells)
   height = 0.4 * (n_rows + 1) + 0.6

@@ -1,11 +1,16 @@
 import numpy as np
 import pandas as pd
-from statsmodels.stats.contingency_tables import cochrans_q
+
+from itertools import combinations
+from statsmodels.stats.contingency_tables import mcnemar, cochrans_q
+from statsmodels.stats.multitest import multipletests
+from scipy.stats import fisher_exact, chi2_contingency
+
 
 file_3t = pd.read_csv("csv_files/eval20261019_3 (main analysis)-Table 1.csv")
 file_7t = pd.read_csv("csv_files/UHR_Final-Table 1.csv")
 
-types = ["subcortical", "juxtacortical", "leukocortical", "intracortical", "subpial"]
+true_types = ["subcortical", "juxtacortical", "leukocortical", "intracortical", "subpial"]
 contrasts = ["MPRAGE", "FLR", "T2"]
 scans = ["98", "113", "114","164","174"]
 locations = ["frontal", "parietal", "temporal", "occipital"]
@@ -16,7 +21,7 @@ locations = ["frontal", "parietal", "temporal", "occipital"]
 #   Rows = true 7T lesion type
 #   Columns = 3T classification of those types, plus a final "missed" column for
 #     undetermined & not_visible lesions
-def confusion_matrix(contrast = contrasts, types = types):
+def confusion_matrix(contrast = contrasts, types = true_types):
   array = np.zeros((len(types), len(types) + 1)) 
 
   #for all 173 lesions in UHR, find its lesionID, brainID, and classification
@@ -73,7 +78,7 @@ def sensitivity(contrast = contrasts, matrix_fn = confusion_matrix):
 # Classified specificity (fraction of detected negatives over the total negatives), for each type in each contrast
 #  i.e For MRPAGE contrast, 99% of the non-subcortical lesions were not called subcortical. 
 def specificity(contrast = contrasts, matrix_fn = confusion_matrix):
-  #Specificity = TN / (TN - FP)
+  #Specificity = TN / (TN + FP)
   classify_spec = []
 
   for c in contrast:
@@ -93,7 +98,7 @@ def specificity(contrast = contrasts, matrix_fn = confusion_matrix):
 #Function: Inputs: contrasts, and matrix
 # Output: Precision (fraction of classified X and is right over the number of lesions classified as X) for each type in each contrast
 # i.e. For MPRAGE contrast, of the lesions classified as subcortical, 94% were actually subcortical -> strong chance it is subcortical if raters classify subcortical
-# i.e. For MRPAGE contrast, of the lesions classified as intracortical, 0% were actually intracortical -> strong chance it is not leukocortical if raters classify as leukocortical
+# i.e. For MRPAGE contrast, of the lesions classified as intracortical, 0% were actually intracortical -> strong chance it is not intracortical if raters classify as intracortical
 # i.e For FLR contrast, none were classified as intracortical, value undefined
 def precision(contrast = contrasts, matrix_fn = confusion_matrix):
    prec = []
@@ -114,9 +119,84 @@ def AUC(contrast = contrasts, matrix_fn = confusion_matrix):
 
    return auc
 
-#Function: inputs contrast and the types
-#  Output: for both detected or classified: for all the lesions of a contrast give a 0 or 1 based off if achieved. 
-def per_lesion(contrast, types = types, to_label = None):
+
+
+
+#Function: compares the 3 contrasts on the same lesions, for detection and classification
+#   For each 7T lesion and each contrast, records 1/0 for:
+#     detected   - 3T gave it any lesion type
+#     classified - 3T gave it the correct type
+#   types, to_label: leave as default for 5 types; use binary_types and to_binary for binary
+#  Output:
+#   results      - Cochran's Q, one row per outcome: counts per contrast, Q statistic, p-value
+#                  (do the 3 contrasts differ at all?)
+#   pair_results - McNemar, one row per pair of contrasts: raw and Holm-corrected p-values
+#                  (which pairs differ?)
+#   p value: if the contrasts truly performed equally, the chance of seeing differences
+#            at least this large. Use p_holm for the pairwise tests (3 tests were run).
+def cochran_q_test(types = true_types, to_label = None):
+   if to_label is None:
+      to_label = lambda l: str(l).strip().lower()
+
+   # 1. Build 0/1 results for every lesion on every contrast
+   detected = {c: [] for c in contrasts}
+   classified = {c: [] for c in contrasts}
+
+   for i in range(len(file_7t)):
+      lesion_7t = file_7t.iloc[i]
+      true_type = to_label(lesion_7t.iloc[6])
+      if true_type not in types:
+         continue
+
+      for c in contrasts:
+         match = file_3t[(file_3t["lesionID"] == lesion_7t.iloc[0]) &
+                         (file_3t["brainID"] == lesion_7t.iloc[1]) &
+                         (file_3t["contrast"] == c)]
+         call = to_label(match["classification"].iloc[0]) if len(match) else None
+
+         detected[c].append(int(call in types))
+         classified[c].append(int(call == true_type))
+
+   # 2. Run the tests for each outcome
+   rows = {}
+   pairs = {}
+   for name, data in [("detected", detected), ("classified", classified)]:
+      table = pd.DataFrame(data)       # rows = lesions, columns = contrasts
+
+      # Cochran's Q: do all 3 contrasts differ?
+      result = cochrans_q(table.values)
+      row = table.sum().to_dict()
+      row["Q"] = result.statistic
+      row["p"] = result.pvalue
+      rows[name] = row
+
+      # McNemar: which pairs differ?
+      pair_names = list(combinations(contrasts, 2))
+      raw_p = []
+      for a, b in pair_names:
+         t = pd.crosstab(table[a], table[b]).reindex(index=[0, 1], columns=[0, 1], fill_value=0)
+         raw_p.append(mcnemar(t.values, exact=True).pvalue)
+      holm_p = multipletests(raw_p, method="holm")[1]
+
+      for (a, b), p, ph in zip(pair_names, raw_p, holm_p):
+         key = f"{a} vs {b}"
+         pairs.setdefault(key, {})
+         pairs[key][f"{name} p"] = p
+         pairs[key][f"{name} p_holm"] = ph
+
+   # 3. Collect into tables
+   results = pd.DataFrame(rows).T
+   pair_results = pd.DataFrame(pairs).T
+
+   return results, pair_results
+
+
+#Function: one row per 7T lesion for one contrast
+#   true       - the 7T lesion type
+#   detected   - 1 if 3T gave it any lesion type, else 0
+#   classified - 1 if 3T gave it the correct type, else 0
+#   types, to_label: leave as default for 5 types; use binary_types and to_binary for binary
+def per_lesion(contrast, types = true_types, to_label = None):
    if to_label is None:
       to_label = lambda l: str(l).strip().lower()
 
@@ -126,43 +206,67 @@ def per_lesion(contrast, types = types, to_label = None):
       true_type = to_label(lesion_7t.iloc[6])
       if true_type not in types:
          continue
+
       match = file_3t[(file_3t["lesionID"] == lesion_7t.iloc[0]) &
-                    (file_3t["brainID"] == lesion_7t.iloc[1]) &
-                    (file_3t["contrast"] == contrast)]
-      
+                      (file_3t["brainID"] == lesion_7t.iloc[1]) &
+                      (file_3t["contrast"] == contrast)]
       call = to_label(match["classification"].iloc[0]) if len(match) else None
 
       out.append({"true": true_type,
-                "detected": int(call in types),
-                "classified": int(call == true_type)})
-
-      
+                  "detected": int(call in types),
+                  "classified": int(call == true_type)})
    return pd.DataFrame(out)
 
 
-#Function: input the outcome as "detected" or "classified", **kwargs for binary analysis
-#  Output: statistical analysis Cochran's Q: 
-#     Q statistic: how big and how consistent the differences between contrasts are, across the lesions.
-#     p value: how likely is it to see differences between contrasts purely due to chance
-#     total detected/classified for each contrast
-def p_value(outcome = "detected", **kwargs):
-   det = pd.DataFrame({c: per_lesion(c, **kwargs)[outcome] for c in contrasts})
+#Function: compares the 5 lesion types within each contrast
+#   Step 1 - chi-square: do detection/classification rates differ across the types at all?
+#   Step 2 - pairwise Fisher's exact (two-sided), Holm-corrected over the 10 pairs:
+#            which pairs of types differ?
+#   outcome = "detected" or "classified"
+#  Output:
+#   chi_results  - one row per contrast: rate for each type, chi-square statistic, p-value
+#   pair_results - one row per pair of types, one column per contrast: Holm-corrected p-values
+def compare_types(outcome = "detected", types = true_types, to_label = None):
+   chi_rows = {}
+   pair_rows = {}
+   pair_names = list(combinations(types, 2))
 
-   totals = []
    for c in contrasts:
-      col = det[c]
-      totals.append(sum(col))
+      r = per_lesion(c, types=types, to_label=to_label)
 
+      success = r.groupby("true")[outcome].sum().reindex(types)
+      total = r.groupby("true")[outcome].count().reindex(types)
+      fail = total - success
+      table = np.column_stack([success, fail])
 
-   result = cochrans_q(det.values)
+      # Step 1: overall test
+      #   2 types -> Fisher's exact (exact, best for a 2x2 table)
+      #   3+ types -> chi-square
+      if len(types) == 2:
+         stat, p = fisher_exact(table)          # stat = odds ratio
+         chi_rows[c] = {**(success / total).to_dict(), "odds ratio": stat, "p": p}
+      else:
+         stat, p, dof, expected = chi2_contingency(table)
+         chi_rows[c] = {**(success / total).to_dict(), "chi2": stat, "p": p}
 
-   return result.statistic, result.pvalue, totals
+      # Step 2: pairwise Fisher's exact (only needed with 3+ types)
+      raw_p = []
+      for a, b in pair_names:
+         ia, ib = types.index(a), types.index(b)
+         raw_p.append(fisher_exact([table[ia], table[ib]])[1])
+      holm_p = multipletests(raw_p, method="holm")[1]
 
+      for (a, b), ph in zip(pair_names, holm_p):
+         pair_rows.setdefault(f"{a} vs {b}", {})[c] = ph
 
+   chi_results = pd.DataFrame(chi_rows).T
+   chi_results["p (Holm)"] = multipletests(chi_results["p"], method="holm")[1]
+   pair_results = pd.DataFrame(pair_rows).T
 
-
+   return chi_results, pair_results
    
-   
+
+
    
 
 

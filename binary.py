@@ -1,5 +1,7 @@
 import numpy as np
+import pandas as pd
 from main import file_3t, file_7t, contrasts
+
 
 #Define cortical types as the types that involve the cortex (all besides subpial)
 cortical_types = {"juxtacortical", "leukocortical", "intracortical", "subpial"}
@@ -43,3 +45,5 @@ def cortical_binary(contrast = contrasts, types = ("subcortical", "cortical")):
     cm[row, col] += 1
 
   return cm
+
+

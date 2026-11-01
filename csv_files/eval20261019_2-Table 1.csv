@@ -668,3 +668,6 @@ line,lesionID,brainID,x,y,z,folder,contrast,user,eval date,eval time,classificat
 598,37,174,96,145,79,174/ants003,MPRAGE,thoomub,9/21/26,22:10:59,not_visible,
 612,37,174,96,145,79,174/ants003,T2,thoomub,9/21/26,22:20:00,not_visible,
 644,37,174,96,145,79,174/ants003,FLR,thoomub,9/22/26,9:11:44,subcortical,
+898,38,164,79,143,77,164/ants002,FLR,aminm,10/30/26,14:28:27,subcortical,
+899,38,164,79,143,77,164/ants002,T2,aminm,10/30/26,14:29:20,juxtacortical,
+900,38,164,79,143,77,164/ants002,MPRAGE,aminm,10/30/26,14:29:46,subcortical,
