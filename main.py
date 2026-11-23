@@ -218,16 +218,59 @@ def per_lesion(contrast, types = true_types, to_label = None):
    return pd.DataFrame(out)
 
 
+from scipy.special import gammaln
+
+# Helper: log of "a choose b" (works on arrays; logs avoid overflow with big numbers)
+def _log_comb(a, b):
+   return gammaln(a + 1) - gammaln(b + 1) - gammaln(a - b + 1)
+
+# Helper: Fisher-Freeman-Halton exact test for a (types x 2) table of [success, fail]
+#   Exact version of chi-square: lists every table with the same type totals and the
+#   same total successes, and sums the probabilities of tables as or less likely than
+#   the observed one. No large-sample assumption, so zero/small cells are fine.
+def ffh_exact(table):
+   table = np.asarray(table, dtype=int)
+   success = table[:, 0]
+   n = table.sum(axis=1)                       # lesions per type
+   K, N = success.sum(), n.sum()               # total successes, total lesions
+   lp_obs = _log_comb(n, success).sum() - _log_comb(N, K)
+
+   # build all possible success splits row by row (pruning sums that exceed K)
+   s, lp = np.array([0]), np.array([0.0])
+   for ni in n[:-1]:
+      k = np.arange(ni + 1)
+      s = (s[:, None] + k).ravel()
+      lp = (lp[:, None] + _log_comb(ni, k)).ravel()
+      keep = s <= K
+      s, lp = s[keep], lp[keep]
+   last = K - s                                # last row gets whatever is left
+   keep = last <= n[-1]
+   lp = lp[keep] + _log_comb(n[-1], last[keep]) - _log_comb(N, K)
+
+   return min(1.0, np.exp(lp[lp <= lp_obs + 1e-7]).sum())
+
+# Helper: Cramer's V effect size (0 = type doesn't matter, 1 = type fully determines outcome)
+def cramers_v(table):
+   table = np.asarray(table, dtype=float)
+   N = table.sum()
+   expected = table.sum(1, keepdims=True) * table.sum(0, keepdims=True) / N
+   if (expected == 0).any():                   # e.g. nothing detected at all
+      return np.nan
+   chi2 = ((table - expected) ** 2 / expected).sum()
+   return np.sqrt(chi2 / (N * (min(table.shape) - 1)))
+
+
 #Function: compares the 5 lesion types within each contrast
-#   Step 1 - chi-square: do detection/classification rates differ across the types at all?
+#   Step 1 - Fisher-Freeman-Halton exact test: do detection/classification rates
+#            differ across the types at all? (exact, so valid with small/zero cells)
 #   Step 2 - pairwise Fisher's exact (two-sided), Holm-corrected over the 10 pairs:
 #            which pairs of types differ?
 #   outcome = "detected" or "classified"
 #  Output:
-#   chi_results  - one row per contrast: rate for each type, chi-square statistic, p-value
-#   pair_results - one row per pair of types, one column per contrast: Holm-corrected p-values
+#   overall_results - one row per contrast: rate for each type, effect size, p-value
+#   pair_results    - one row per pair of types, one column per contrast: Holm-corrected p-values
 def compare_types(outcome = "detected", types = true_types, to_label = None):
-   chi_rows = {}
+   overall_rows = {}
    pair_rows = {}
    pair_names = list(combinations(types, 2))
 
@@ -240,14 +283,15 @@ def compare_types(outcome = "detected", types = true_types, to_label = None):
       table = np.column_stack([success, fail])
 
       # Step 1: overall test
-      #   2 types -> Fisher's exact (exact, best for a 2x2 table)
-      #   3+ types -> chi-square
+      #   2 types -> Fisher's exact (also gives an odds ratio)
+      #   3+ types -> Fisher-Freeman-Halton exact (Fisher's exact extended to 3+ groups)
       if len(types) == 2:
          stat, p = fisher_exact(table)          # stat = odds ratio
-         chi_rows[c] = {**(success / total).to_dict(), "odds ratio": stat, "p": p}
+         overall_rows[c] = {**(success / total).to_dict(), "odds ratio": stat, "p": p}
       else:
-         stat, p, dof, expected = chi2_contingency(table)
-         chi_rows[c] = {**(success / total).to_dict(), "chi2": stat, "p": p}
+         p = ffh_exact(table)
+         overall_rows[c] = {**(success / total).to_dict(),
+                            "Cramer's V": cramers_v(table), "p": p}
 
       # Step 2: pairwise Fisher's exact (only needed with 3+ types)
       raw_p = []
@@ -259,11 +303,11 @@ def compare_types(outcome = "detected", types = true_types, to_label = None):
       for (a, b), ph in zip(pair_names, holm_p):
          pair_rows.setdefault(f"{a} vs {b}", {})[c] = ph
 
-   chi_results = pd.DataFrame(chi_rows).T
-   chi_results["p (Holm)"] = multipletests(chi_results["p"], method="holm")[1]
+   overall_results = pd.DataFrame(overall_rows).T
+   overall_results["p (Holm)"] = multipletests(overall_results["p"], method="holm")[1]
    pair_results = pd.DataFrame(pair_rows).T
 
-   return chi_results, pair_results
+   return overall_results, pair_results
    
 
 
